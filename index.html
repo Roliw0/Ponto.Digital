@@ -1,0 +1,44 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Ponto Digital – VELMAX</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#eef1f5;color:#1f2937;max-width:420px;margin:auto;padding:16px}
+h1{color:#0b4aa2}input,button{width:100%;box-sizing:border-box;font-size:1.1rem;padding:14px;margin:6px 0;border-radius:8px;border:1px solid #cbd5e1}
+button{background:#0b4aa2;color:#fff;border:0}pre{background:#fff;padding:12px;border-radius:8px;white-space:pre-wrap;word-break:break-all}
+</style></head><body>
+<h1>Ponto Digital</h1><p>VELMAX</p>
+<form id="login"><input name="usuario" placeholder="Matrícula ou usuário" required><input name="senha" type="password" placeholder="Senha" required><button>Entrar</button></form>
+<div id="ponto" hidden><button data-t="1">Entrada da manhã</button><button data-t="2">Saída da manhã</button><button data-t="3">Entrada da tarde</button><button data-t="4">Saída da tarde</button></div>
+<div id="adm" hidden><h2>Novo funcionário</h2><form id="novo">
+<input name="matricula" placeholder="Matrícula" required><input name="nome" placeholder="Nome completo" required><input name="cpf" placeholder="CPF (só números)" required>
+<input name="cargo" placeholder="Cargo" required><input name="departamento" placeholder="Departamento" required><label>Admissão<input name="admissao" type="date" required></label>
+<input name="senha" type="password" placeholder="Senha inicial (mín. 8)" required><button>Cadastrar</button></form>
+<button id="local">Usar minha posição atual como entrada da empresa</button></div>
+<pre id="msg" hidden></pre><button id="sair" hidden>Sair</button>
+<script>
+const $=id=>document.getElementById(id);
+const diz=t=>{$('msg').hidden=false;$('msg').textContent=t};
+async function api(url,dados,metodo='POST'){
+  const r=await fetch(url,{method:metodo,headers:{'Content-Type':'application/json'},body:JSON.stringify(dados||{})});
+  const t=await r.text();
+  if(!r.ok) throw Error(r.status==401?'Acesso negado. Confira os dados e entre novamente.':t||'Erro '+r.status);
+  return t?JSON.parse(t):null;
+}
+const posicao=()=>new Promise(ok=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok(p.coords),()=>ok(null),{enableHighAccuracy:true,timeout:10000,maximumAge:0}):ok(null));
+$('login').onsubmit=async e=>{e.preventDefault();try{
+  const u=await api('/api/login',Object.fromEntries(new FormData(e.target)));
+  e.target.reset();e.target.hidden=true;$('msg').hidden=true;$('sair').hidden=false;
+  $(u.perfil=='Administrador'?'adm':'ponto').hidden=false;
+}catch(x){diz(x.message)}};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{
+  b.disabled=true;diz('Registrando...');
+  try{
+    const g=await posicao();
+    const c=await api('/api/marcacoes',{tipo:+b.dataset.t,latitude:g?.latitude,longitude:g?.longitude,precisao:g?.accuracy});
+    diz(`COMPROVANTE Nº ${c.comprovante}\n${c.nome}\n${b.textContent}\n${c.data} ${c.hora}\nGPS: ${c.latitude??'indisponível'} ${c.longitude??''}\nDistância: ${c.distancia==null?'não calculada':c.distancia+' m'}\n${c.dentro==null?'':c.dentro?'Dentro da área':'FORA da área'}\nHash: ${c.hash}`);
+  }catch(x){diz('NÃO REGISTRADO: '+x.message)}
+  b.disabled=false;
+});
+$('novo').onsubmit=async e=>{e.preventDefault();try{await api('/api/admin/funcionarios',Object.fromEntries(new FormData(e.target)));e.target.reset();diz('Funcionário cadastrado.')}catch(x){diz(x.message)}};
+$('local').onclick=async()=>{const g=await posicao();if(!g)return diz('GPS indisponível.');try{await api('/api/admin/local',{latitude:g.latitude,longitude:g.longitude},'PUT');diz(`Local salvo (precisão ${Math.round(g.accuracy)} m).`)}catch(x){diz(x.message)}};
+$('sair').onclick=async()=>{await api('/api/sair');location.reload()};
+</script></body></html>
